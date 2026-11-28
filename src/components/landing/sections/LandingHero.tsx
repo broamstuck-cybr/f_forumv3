@@ -437,7 +437,7 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
                     : `Vận hành được: ${activeHours.toLocaleString('vi-VN')} giờ`}
                 </span>
               </div>
-              <div className="lp-colophon-pill">
+              <div className="lp-colophon-pill lp-colophon-pill--wide">
                 <span className="lp-colophon-value lp-colophon-num">
                   {isEn
                     ? 'Resources: 5,909 templates · 58 recipes · 122 repos'
