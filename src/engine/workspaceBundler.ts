@@ -1674,6 +1674,7 @@ function buildModuleBundleScript(
   function __ffResolve(fromPath, spec) {
     if (spec === 'react' || spec === 'react/jsx-runtime') return '__builtin_react';
     if (spec === 'react-dom' || spec === 'react-dom/client') return '__builtin_react_dom';
+    if (spec === 'framer-motion' || spec === 'motion/react' || spec === 'motion') return '__builtin_framer_motion';
     if (spec.charAt(0) !== '.') return null;
     var dir = fromPath.indexOf('/') >= 0 ? fromPath.slice(0, fromPath.lastIndexOf('/')) : '';
     var parts = (dir ? dir + '/' + spec : spec).split('/');
@@ -1690,10 +1691,249 @@ function buildModuleBundleScript(
     }
     return null;
   }
+  var __ffMotionCache = null;
+  function __ffGetFramerMotion() {
+    if (__ffMotionCache) return __ffMotionCache;
+    var R = window.__ffReact || {};
+    function createMotionValue(initial) {
+      var val = initial;
+      var subs = [];
+      return {
+        __isMotionValue: true,
+        get: function() { return val; },
+        set: function(next) {
+          if (next === val) return;
+          val = next;
+          for (var i = 0; i < subs.length; i += 1) {
+            try { subs[i](val); } catch (e) {}
+          }
+        },
+        on: function(ev, cb) {
+          if (ev === 'change' && typeof cb === 'function') {
+            subs.push(cb);
+            return function() {
+              var idx = subs.indexOf(cb);
+              if (idx >= 0) subs.splice(idx, 1);
+            };
+          }
+          return function() {};
+        },
+        onChange: function(cb) { return this.on('change', cb); },
+      };
+    }
+    function parseOffsetEdge(token, fallback) {
+      if (typeof token === 'number') return token;
+      if (typeof token !== 'string') return fallback;
+      var parts = token.trim().split(/\\s+/);
+      var edge = parts[1] || parts[0];
+      if (edge === 'start') return 0;
+      if (edge === 'center') return 0.5;
+      if (edge === 'end') return 1;
+      var num = parseFloat(edge);
+      return isNaN(num) ? fallback : num;
+    }
+    function useScroll(opts) {
+      var targetRef = opts && opts.target ? opts.target : null;
+      var offset = (opts && Array.isArray(opts.offset) && opts.offset.length >= 2) ? opts.offset : ['start end', 'end start'];
+      var mvRef = R.useRef ? R.useRef(null) : { current: null };
+      if (!mvRef.current) {
+        mvRef.current = { scrollY: createMotionValue(0), scrollYProgress: createMotionValue(0.35) };
+      }
+      if (R.useEffect) {
+        R.useEffect(function() {
+          var startRatio = parseOffsetEdge(offset[0], 0.85);
+          var endRatio = parseOffsetEdge(offset[1], 0.2);
+          function update() {
+            var sy = window.scrollY || document.documentElement.scrollTop || 0;
+            mvRef.current.scrollY.set(sy);
+            var el = targetRef && targetRef.current;
+            if (el && el.getBoundingClientRect) {
+              var rect = el.getBoundingClientRect();
+              var vh = window.innerHeight || 800;
+              var startY = vh * startRatio;
+              var endY = vh * endRatio;
+              var totalSpan = (startY - endY) + rect.height;
+              var progress = totalSpan > 0 ? (startY - rect.top) / totalSpan : 1;
+              if (progress < 0) progress = 0;
+              if (progress > 1) progress = 1;
+              mvRef.current.scrollYProgress.set(progress);
+            } else {
+              var docH = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+              mvRef.current.scrollYProgress.set(Math.min(1, Math.max(0, sy / docH)));
+            }
+          }
+          update();
+          window.addEventListener('scroll', update, { passive: true });
+          window.addEventListener('resize', update, { passive: true });
+          return function() {
+            window.removeEventListener('scroll', update);
+            window.removeEventListener('resize', update);
+          };
+        }, []);
+      }
+      return mvRef.current;
+    }
+    function interpolate(v, inputRange, outputRange) {
+      if (!Array.isArray(inputRange) || !Array.isArray(outputRange) || inputRange.length < 2) return v;
+      if (v <= inputRange[0]) return outputRange[0];
+      var last = inputRange.length - 1;
+      if (v >= inputRange[last]) return outputRange[last];
+      for (var i = 0; i < last; i += 1) {
+        if (v >= inputRange[i] && v <= inputRange[i + 1]) {
+          var span = inputRange[i + 1] - inputRange[i];
+          var t = span === 0 ? 1 : (v - inputRange[i]) / span;
+          var a = outputRange[i];
+          var b = outputRange[i + 1];
+          if (typeof a === 'number' && typeof b === 'number') return a + (b - a) * t;
+          return t < 0.5 ? a : b;
+        }
+      }
+      return outputRange[last];
+    }
+    function useTransform(mv, inputRange, outputRange) {
+      var outRef = R.useRef ? R.useRef(null) : { current: null };
+      if (!outRef.current) {
+        var initVal = mv && mv.__isMotionValue ? mv.get() : 0;
+        var mapped = typeof inputRange === 'function' ? inputRange(initVal) : interpolate(initVal, inputRange, outputRange);
+        outRef.current = createMotionValue(mapped);
+      }
+      if (R.useEffect && mv && mv.__isMotionValue) {
+        R.useEffect(function() {
+          var apply = function(v) {
+            var next = typeof inputRange === 'function' ? inputRange(v) : interpolate(v, inputRange, outputRange);
+            outRef.current.set(next);
+          };
+          apply(mv.get());
+          return mv.on('change', apply);
+        }, [mv]);
+      }
+      return outRef.current;
+    }
+    function resolveVariantState(state, variants) {
+      if (!state) return null;
+      if (typeof state === 'string' && variants && variants[state]) return variants[state];
+      if (typeof state === 'object') return state;
+      return null;
+    }
+    function stateToStyle(st) {
+      if (!st || typeof st !== 'object') return {};
+      var s = {};
+      if (st.opacity !== undefined) s.opacity = st.opacity;
+      var transforms = [];
+      if (st.x !== undefined) transforms.push('translateX(' + (typeof st.x === 'number' ? st.x + 'px' : st.x) + ')');
+      if (st.y !== undefined) transforms.push('translateY(' + (typeof st.y === 'number' ? st.y + 'px' : st.y) + ')');
+      if (st.scale !== undefined) transforms.push('scale(' + st.scale + ')');
+      if (st.rotate !== undefined) transforms.push('rotate(' + (typeof st.rotate === 'number' ? st.rotate + 'deg' : st.rotate) + ')');
+      if (transforms.length > 0) s.transform = transforms.join(' ');
+      return s;
+    }
+    function makeMotionComponent(Tag) {
+      return function MotionComp(props) {
+        var p = props || {};
+        var domRef = R.useRef ? R.useRef(null) : { current: null };
+        var activeTarget = p.whileInView || p.animate;
+        var visiblePair = R.useState ? R.useState(!p.initial) : [true, function() {}];
+        var isVisible = visiblePair[0];
+        var setIsVisible = visiblePair[1];
+        var mvTickPair = R.useState ? R.useState(0) : [0, function() {}];
+        var setMvTick = mvTickPair[1];
+        if (R.useEffect && activeTarget) {
+          R.useEffect(function() {
+            var el = domRef.current;
+            if (!p.whileInView || !el || typeof IntersectionObserver === 'undefined') {
+              var raf = requestAnimationFrame(function() { setIsVisible(true); });
+              return function() { cancelAnimationFrame(raf); };
+            }
+            var io = new IntersectionObserver(function(entries) {
+              for (var i = 0; i < entries.length; i += 1) {
+                if (entries[i].isIntersecting) {
+                  setIsVisible(true);
+                  if (!p.viewport || p.viewport.once !== false) io.disconnect();
+                  break;
+                }
+              }
+            }, { rootMargin: (p.viewport && p.viewport.margin) || '40px', threshold: (p.viewport && typeof p.viewport.amount === 'number') ? p.viewport.amount : 0 });
+            io.observe(el);
+            return function() { io.disconnect(); };
+          }, []);
+        }
+        if (R.useEffect && p.style && typeof p.style === 'object') {
+          R.useEffect(function() {
+            var unsubs = [];
+            var keys = Object.keys(p.style);
+            for (var i = 0; i < keys.length; i += 1) {
+              var v = p.style[keys[i]];
+              if (v && v.__isMotionValue) {
+                unsubs.push(v.on('change', function() { setMvTick(function(n) { return n + 1; }); }));
+              }
+            }
+            return function() {
+              for (var j = 0; j < unsubs.length; j += 1) unsubs[j]();
+            };
+          }, []);
+        }
+        var initObj = resolveVariantState(p.initial, p.variants);
+        var targObj = resolveVariantState(activeTarget, p.variants);
+        var activeObj = isVisible ? (targObj || initObj) : initObj;
+        var trans = (activeObj && activeObj.transition) || p.transition || {};
+        var dur = typeof trans.duration === 'number' ? trans.duration : 0.65;
+        var del = typeof trans.delay === 'number' ? trans.delay : 0;
+        var easeStr = Array.isArray(trans.ease) ? ('cubic-bezier(' + trans.ease.join(',') + ')') : 'cubic-bezier(0.25, 0.1, 0.25, 1)';
+        var mergedStyle = Object.assign({}, stateToStyle(activeObj));
+        if (activeTarget) {
+          mergedStyle.transition = 'opacity ' + dur + 's ' + easeStr + ' ' + del + 's, transform ' + dur + 's ' + easeStr + ' ' + del + 's';
+        }
+        if (p.style && typeof p.style === 'object') {
+          var sKeys = Object.keys(p.style);
+          for (var k = 0; k < sKeys.length; k += 1) {
+            var sk = sKeys[k];
+            var sv = p.style[sk];
+            mergedStyle[sk] = (sv && sv.__isMotionValue) ? sv.get() : sv;
+          }
+        }
+        var cleanProps = {};
+        var pKeys = Object.keys(p);
+        var skip = { initial: 1, animate: 1, exit: 1, variants: 1, transition: 1, whileInView: 1, viewport: 1, whileHover: 1, whileTap: 1, layout: 1, layoutId: 1, children: 1, style: 1 };
+        for (var m = 0; m < pKeys.length; m += 1) {
+          if (!skip[pKeys[m]]) cleanProps[pKeys[m]] = p[pKeys[m]];
+        }
+        cleanProps.style = mergedStyle;
+        cleanProps.ref = function(node) {
+          domRef.current = node;
+          if (typeof p.ref === 'function') p.ref(node);
+          else if (p.ref && typeof p.ref === 'object') p.ref.current = node;
+        };
+        return R.createElement(Tag, cleanProps, p.children);
+      };
+    }
+    var compCache = Object.create(null);
+    var motionProxy = new Proxy(function() {}, {
+      get: function(_t, prop) {
+        if (prop === 'create') {
+          return function(tagOrComp) { return makeMotionComponent(tagOrComp); };
+        }
+        var key = String(prop);
+        if (!compCache[key]) compCache[key] = makeMotionComponent(key);
+        return compCache[key];
+      },
+    });
+    __ffMotionCache = {
+      motion: motionProxy,
+      AnimatePresence: function(props) { return props && props.children !== undefined ? props.children : null; },
+      useScroll: useScroll,
+      useTransform: useTransform,
+      useMotionValue: createMotionValue,
+      useReducedMotion: function() {
+        return typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)').matches : false;
+      },
+    };
+    return __ffMotionCache;
+  }
   function __ffRequire(fromPath, spec) {
     var resolved = __ffResolve(fromPath, spec);
     if (resolved === '__builtin_react') return window.__ffReact || {};
     if (resolved === '__builtin_react_dom') return window.__ffReactDOM || {};
+    if (resolved === '__builtin_framer_motion') return __ffGetFramerMotion();
     if (!resolved || !__ffDefs[resolved]) {
       console.warn('Module not found: ' + spec + ' (from ' + fromPath + ')');
       return {};
@@ -1807,6 +2047,21 @@ ${baseHtml}
       baseHtml = baseHtml.replace(/<\/body>/i, '  <div id="root"></div>\n</body>');
     } else {
       baseHtml += '\n<div id="root"></div>';
+    }
+  }
+
+  const allSourceText = [baseHtml, ...tsxFiles.map((f) => f.content), ...jsTsFiles.map((f) => f.content)].join('\n');
+  const usesTailwindUtilities =
+    /\b(?:min-h-screen|max-w-\w+|px-\d+|py-\d+|gap-\d+|sm:|md:|lg:|bg-\[#|text-\[#|rounded-full|tracking-widest|items-center|justify-center)\b/.test(
+      allSourceText
+    );
+  const alreadyHasTailwind = /cdn\.tailwindcss\.com|tailwindcss/i.test(baseHtml);
+  if (usesTailwindUtilities && !alreadyHasTailwind) {
+    const twTag = '  <script src="https://cdn.tailwindcss.com"></script>\n';
+    if (/<\/head>/i.test(baseHtml)) {
+      baseHtml = baseHtml.replace(/<\/head>/i, `${twTag}</head>`);
+    } else {
+      baseHtml = `${twTag}${baseHtml}`;
     }
   }
 

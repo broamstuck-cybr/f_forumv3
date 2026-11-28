@@ -449,10 +449,26 @@ function resolveModeMaxTokens(config: EffectiveAIConfig, intent: WorkspaceIntent
   return adminCap ? Math.min(Math.max(adminCap, 8192), 16384) : 16384;
 }
 
+function isExplicitDetailedSpec(prompt: string): boolean {
+  const clean = (prompt || '').trim();
+  if (clean.length < 260) return false;
+  let signals = 0;
+  if (/https?:\/\/[^\s"'`)]+/i.test(clean)) signals += 2;
+  if (/#[0-9a-f]{6}\b/i.test(clean)) signals += 1;
+  if (/\b(?:min-h-screen|max-w-|px-\d|py-\d|framer-motion|tailwind|clamp\(|linear-gradient\()/i.test(clean)) {
+    signals += 2;
+  }
+  if (/google font|fonts\.googleapis\.com|\*\*section layout|\*\*prompt:/i.test(clean)) {
+    signals += 1;
+  }
+  return signals >= 3;
+}
+
 function buildModeSystemInstruction(
   intent: WorkspaceIntent,
   suffix: string,
-  sessionInstructions = ''
+  sessionInstructions = '',
+  detailedSpec = false
 ): string {
   let base: string;
 
@@ -482,6 +498,21 @@ function buildModeSystemInstruction(
       '1. OBEY THE USER REQUEST EXACTLY: implement every specific change the user asked for without dropping details or altering unrelated sections.',
       '2. Inside <find>, match the EXACT text from CURRENT WORKSPACE FILES. If unsure of exact whitespace, output the complete updated <file path="...">...</file> instead.',
       '3. Maintain contrast >= 4.5:1, responsive 390px / 768px / 1440px, horizontal nav (list-style: none; color: inherit), readable non-overlapping chart labels, full Vietnamese diacritics, zero emojis, zero console errors, zero dead href="#" links.',
+    ].join('\n');
+  } else if (detailedSpec) {
+    base = [
+      'You are an exact-fidelity Frontend Implementation Engineer inside F-Forum Studio.',
+      'PRIORITY #1 — OBEY THE USER DESIGN SPEC 100% VERBATIM:',
+      '- The user provided an explicit, detailed design specification (exact colors, fonts, image/video URLs, layout, copy, and animations). Implement EVERY detail faithfully without inventing unrelated sections, without changing the requested language/copy, and without replacing user-supplied https:// image/video URLs.',
+      '- If the spec asks for a single section (e.g. an "About Me" section), render THAT exact section cleanly — do NOT add unsolicited navbars, dashboards, calculators, or unrelated sections.',
+      '- If the spec uses React, Tailwind CSS, and/or framer-motion (motion.create, useScroll, useTransform, AnimatePresence), F-Forum Sandbox natively supports React, Tailwind CDN, and framer-motion! Output <file path="index.html"> (with the requested Google Fonts <link> and <script src="https://cdn.tailwindcss.com"></script>), <file path="src/styles.css"> (base font-family, background, custom CSS classes like .hero-heading), and <file path="src/App.tsx"> (clean TypeScript/React implementing every requested component and scroll/fade animation accurately).',
+      '- If the spec is plain HTML/CSS/JS, output <file path="index.html">, <file path="src/styles.css">, and <file path="src/app.js">.',
+      'OUTPUT FORMAT (STRICT — DO NOT wrap XML tags inside markdown ``` code fences!):',
+      '<summary>1-2 câu tiếng Việt súc tích xác nhận đã dựng đúng thiết kế, font chữ, màu sắc, ảnh và hiệu ứng theo yêu cầu.</summary>',
+      '<file path="index.html">...</file>',
+      '<file path="src/styles.css">...</file>',
+      '<file path="src/App.tsx">...</file> (or <file path="src/app.js">...</file>)',
+      'QUALITY RULES: Zero runtime errors, zero missing imports, exact hex colors and gradients from the spec, exact Google Font links, exact user-supplied asset URLs, and clean prefers-reduced-motion fallback.',
     ].join('\n');
   } else {
     base = [
@@ -572,8 +603,8 @@ function buildModeUserPrompt(
     ? req.attachedItems.slice(0, attachedLimit)
     : [];
 
-  // WHY: If a direct API caller omits attached Vault blueprints during assemble, hydrate real Vault + Knowledge blueprints on the server.
-  if (intent === 'assemble' && effectiveAttached.length === 0) {
+  // WHY: If a direct API caller omits attached Vault blueprints during assemble, hydrate real Vault + Knowledge blueprints on the server (unless the user already supplied an explicit detailed spec).
+  if (intent === 'assemble' && effectiveAttached.length === 0 && !isExplicitDetailedSpec(req.prompt)) {
     const serverBuild = selectVaultBlueprintsForBuild(req.prompt, { limit: 4 });
     const serverRecipes = selectMotionRecipesForPrompt(req.prompt, { count: 2 });
     const generatedAttached: AttachedContextItem[] = [];
@@ -1788,7 +1819,8 @@ export async function runAIGenerationStream(
     const sys = buildModeSystemInstruction(
       intent,
       config.systemPromptSuffix,
-      req.systemPrompt
+      req.systemPrompt,
+      intent === 'assemble' && isExplicitDetailedSpec(req.prompt)
     );
     const { userContent, matchedSuggestions } = buildModeUserPrompt(req, intent);
     hooks?.onStage?.({
@@ -1860,7 +1892,8 @@ export async function runAIGenerationStream(
   const systemInstruction = buildModeSystemInstruction(
     intent,
     config.systemPromptSuffix,
-    req.systemPrompt
+    req.systemPrompt,
+    intent === 'assemble' && isExplicitDetailedSpec(req.prompt)
   );
   const temperature = clampTemperature(req.temperature, intent);
   const { userContent, matchedSuggestions } = buildModeUserPrompt(req, intent);
