@@ -280,7 +280,7 @@ export async function flushSupabaseWrites(): Promise<void> {
 const hydrators = new Map<string, () => Promise<void>>();
 let lastHydratedAt = 0;
 let activeHydration: Promise<void> | null = null;
-const HYDRATION_TTL_MS = 10_000;
+const HYDRATION_TTL_MS = 5_000;
 
 export function registerHydrator(name: string, fn: () => Promise<void>): void {
   hydrators.set(name, fn);

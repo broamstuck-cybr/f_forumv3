@@ -291,6 +291,21 @@ export const AgentChatPane: React.FC<AgentChatPaneProps> = ({
     setByokOpen(false);
   };
 
+  const [elapsedSec, setElapsedSec] = useState(0);
+
+  useEffect(() => {
+    if (!busy) {
+      setElapsedSec(0);
+      return;
+    }
+    const startedAt = Date.now();
+    setElapsedSec(0);
+    const id = window.setInterval(() => {
+      setElapsedSec((Date.now() - startedAt) / 1000);
+    }, 200);
+    return () => window.clearInterval(id);
+  }, [busy]);
+
   useEffect(() => {
     if (messages.length === 0 && !busy) return;
     feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -805,16 +820,16 @@ export const AgentChatPane: React.FC<AgentChatPaneProps> = ({
               <span className="ws-thinking__dot" aria-hidden="true" />
               <span className="ws-streamCard__stage">
                 {streamProgress?.stage === 'checking'
-                  ? 'Đang kiểm tra và biên dịch bản xem trước...'
+                  ? 'Đang kiểm tra và dựng bản xem trước...'
                   : streamProgress?.stage === 'generating'
-                    ? 'AI đang tự thiết kế và viết mã...'
-                    : 'Đang kết nối tới model AI...'}
+                    ? 'AI đang lắp ráp từ kho mẫu có sẵn...'
+                    : 'Đang kết nối tới Antigravity...'}
               </span>
-              {streamProgress?.model && streamProgress.model !== 'auto' && (
-                <span className="ws-streamCard__model">
-                  {streamProgress.model.replace(/^.*\//, '')}
-                </span>
-              )}
+              <span className="ws-streamCard__model" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                {streamProgress?.model && streamProgress.model !== 'auto'
+                  ? `${streamProgress.model.replace(/^.*\//, '')} · ${elapsedSec.toFixed(1)}s`
+                  : `${elapsedSec.toFixed(1)}s`}
+              </span>
             </div>
 
             {streamProgress?.summaryPreview && (

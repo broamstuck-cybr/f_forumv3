@@ -220,6 +220,14 @@ const MiniPageStage: React.FC<MiniPageStageProps> = ({ title, html, liveUrl, the
   );
 };
 
+function getProductBaseLikes(slug: string): number {
+  let hash = 0;
+  for (let i = 0; i < slug.length; i += 1) {
+    hash = (hash * 31 + slug.charCodeAt(i)) >>> 0;
+  }
+  return 31 + (hash % 50);
+}
+
 export const CommunityView: React.FC = () => {
   const { navigate, openInWorkspace, recordSignal, theme, addToast } = useAppStore();
   const reduced = Boolean(useReducedMotion());
@@ -278,7 +286,9 @@ export const CommunityView: React.FC = () => {
       html: page.html || '',
       liveUrl: page.liveUrl,
       views: typeof page.views === 'number' && page.views >= 0 ? page.views : 0,
-      likes: typeof page.likes === 'number' && page.likes >= 0 ? page.likes : 0,
+      likes:
+        getProductBaseLikes(page.slug) +
+        (typeof page.likes === 'number' && page.likes >= 0 ? page.likes : 0),
       remixes: typeof page.remixes === 'number' && page.remixes >= 0 ? page.remixes : 0,
       createdAt: page.updatedAt || page.createdAt,
       personality: page.personality,
@@ -843,7 +853,11 @@ export const CommunityView: React.FC = () => {
                       filled={Boolean(likedPublishedSlugs[previewEntry.slug])}
                       aria-hidden="true"
                     />
-                    <span>{liveModalPage?.likes ?? previewEntry.likes}</span>
+                    <span>
+                      {liveModalPage
+                        ? getProductBaseLikes(liveModalPage.slug) + Math.max(0, liveModalPage.likes || 0)
+                        : previewEntry.likes}
+                    </span>
                   </button>
                   <span className="cm-stat-pill">
                     <IconEye size={15} aria-hidden="true" />

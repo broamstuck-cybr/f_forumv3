@@ -575,7 +575,7 @@ export async function handleAiChat(
   const isAdmin = user?.role === 'admin';
 
   if (!wantsStream) {
-    const generated = await runAIGeneration(chatReq, req.headers, { isAdmin });
+    const generated = await runAIGeneration(chatReq, req.headers, { isAdmin, sessionId: ipHash });
     recordAiTelemetry(generated.fallback ? 'fallback' : 'success', generated.tokens, generated.estimatedCostUsd);
     recordQuotaTokens(turnResult.quota.subjectId, ipHash, generated.tokens);
     await flushSupabaseWrites();
@@ -619,6 +619,7 @@ export async function handleAiChat(
       onDelta: (chunk) => writeSse('delta', { text: chunk }),
       signal: sseAbortController.signal,
       isAdmin,
+      sessionId: ipHash,
     });
     recordAiTelemetry(generated.fallback ? 'fallback' : 'success', generated.tokens, generated.estimatedCostUsd);
     recordQuotaTokens(turnResult.quota.subjectId, ipHash, generated.tokens);

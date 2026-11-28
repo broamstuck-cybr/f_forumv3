@@ -78,12 +78,12 @@ export function useLiveMetrics(): LiveSiteMetricsState {
     const applyServerMetrics = (nextVisitors: number, nextActiveSeconds: number) => {
       if (cancelled) return;
       if (Number.isFinite(nextVisitors)) {
-        setVisitors((prev) => Math.max(BASELINE_VISITORS, prev, Math.floor(nextVisitors)));
+        const totalVisitors = BASELINE_VISITORS + Math.max(0, Math.floor(nextVisitors));
+        setVisitors((prev) => Math.max(prev, totalVisitors));
       }
       if (Number.isFinite(nextActiveSeconds)) {
-        setActiveSeconds((prev) =>
-          Math.max(BASELINE_ACTIVE_SECONDS, prev, Math.floor(nextActiveSeconds))
-        );
+        const totalActive = BASELINE_ACTIVE_SECONDS + Math.max(0, Math.floor(nextActiveSeconds));
+        setActiveSeconds((prev) => Math.max(prev, totalActive));
       }
       setSynced(true);
     };

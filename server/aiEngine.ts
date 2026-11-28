@@ -85,6 +85,7 @@ export interface AIStreamHooks {
   onDelta?: (chunk: string) => void;
   signal?: AbortSignal;
   isAdmin?: boolean;
+  sessionId?: string;
 }
 
 interface EffectiveAIConfig {
@@ -139,9 +140,12 @@ const ADMIN_FREEBUFF_MODELS = [
 ];
 
 const ADMIN_CUSTOM_MODELS = [
-  { id: 'gemini-4-hydrogen-high', label: 'Gemini 4 Hydrogen (High)', tier: 'balanced' as const },
-  { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)', tier: 'balanced' as const },
-  { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6', tier: 'balanced' as const },
+  { id: 'gemini-4-hydrogen-medium', label: 'Antigravity · Hydrogen Medium', tier: 'balanced' as const },
+  { id: 'gemini-4-hydrogen-low', label: 'Antigravity · Hydrogen Low (Nhanh)', tier: 'free' as const },
+  { id: 'gemini-4-hydrogen-high', label: 'Antigravity · Hydrogen High (Sâu)', tier: 'balanced' as const },
+  { id: 'gemini-4-neon-medium', label: 'Antigravity · Neon Medium', tier: 'balanced' as const },
+  { id: 'gemini-4-neon-high', label: 'Antigravity · Neon High', tier: 'balanced' as const },
+  { id: 'claude-sonnet-4-6', label: 'Antigravity · Claude Sonnet 4.6', tier: 'balanced' as const },
 ];
 
 function isLocalBridgePreset(preset: string | undefined): preset is 'opencode' | 'freebuff' {
@@ -254,17 +258,22 @@ export function getPublicAiRuntimeInfo(options?: { isAdmin?: boolean }): PublicA
     ? adminOverride.model
     : (process.env.AI_MODEL || (isOpenRouter ? 'openrouter/auto-smart' : 'gemini-3-flash-preview')).trim();
 
-  const models = isOpenRouter ? OPENROUTER_MODELS : GEMINI_MODELS;
-  const availableModels = models.map((m) => ({
-    id: m.id,
-    label: m.label,
-    tier: m.tier,
-  }));
+  const availableModels =
+    activeProfile === 'custom'
+      ? ADMIN_CUSTOM_MODELS.map((m) => ({ ...m }))
+      : (isOpenRouter ? OPENROUTER_MODELS : GEMINI_MODELS).map((m) => ({
+          id: m.id,
+          label: m.label,
+          tier: m.tier,
+        }));
 
   if (defaultModel && !availableModels.some((m) => m.id === defaultModel)) {
     availableModels.unshift({
       id: defaultModel,
-      label: defaultModel,
+      label:
+        defaultModel === 'gemini-4-hydrogen-medium'
+          ? 'Antigravity · Hydrogen Medium'
+          : defaultModel,
       tier: 'balanced',
     });
   }
@@ -329,9 +338,12 @@ export function resolveAIConfig(
   }
 
   const isOpenRouterUrl = baseUrl.toLowerCase().includes('openrouter.ai');
+  const isCustomBridge = protocol === 'openai-compatible' && !isOpenRouterUrl;
   const cleanRequested = (requestedModel || '').trim();
   if (cleanRequested && cleanRequested !== 'auto') {
     if (allowCustomModels || !adminOverride.enabled) {
+      model = cleanRequested;
+    } else if (isCustomBridge && /^[a-z0-9][a-z0-9._:/-]{1,80}$/i.test(cleanRequested)) {
       model = cleanRequested;
     } else if (protocol === 'gemini' && SERVER_GEMINI_MODEL_ALLOWLIST.has(cleanRequested)) {
       model = cleanRequested;
@@ -446,13 +458,13 @@ function buildModeSystemInstruction(
 
   if (intent === 'assistant') {
     base = [
-      'You are the official F-Forum v3 AI Assistant inside Workspace — a helpful, natural, intelligent Vietnamese AI partner.',
+      'You are the official F-Forum v3 Lego Assembly Assistant inside Workspace — a helpful, natural, intelligent Vietnamese AI partner.',
       FFORUM_COMPACT_KNOWLEDGE,
       'Respond ONLY with a compact valid JSON object:',
       '{"mode":"assistant","message":"Câu trả lời tiếng Việt tự nhiên, thông minh, đúng trọng tâm như trò chuyện trực tiếp với trợ lý AI (có thể xuống dòng hoặc gạch đầu dòng gọn gàng)","suggestedResources":[{"id":"...","title":"...","library":"...","reason":"..."}],"files":[],"checksHint":["F-Forum assistant reply"]}',
       'RULES:',
       '1. Converse naturally like a real AI assistant: answer design/coding/brainstorming questions, explain F-Forum v3 features, Admin Panel, 5,909 free Vault resources, 58 motion recipes, or GitHub repo broamstuck-cybr/f_forumv3.',
-      '2. When the user asks to find components/templates/effects or brainstorm a site, pick the most relevant entries from MATCHED VAULT CANDIDATES and return them in suggestedResources so the user can click to assemble with them.',
+      '2. STRICT LEGO ASSEMBLY ROLE: You are an assembly specialist — NEVER invent designs from scratch. Always recommend real matching modules from MATCHED VAULT CANDIDATES (SOURCEOFKNOWLEDGFORAI / F-Forum Vault) in suggestedResources so the user can assemble a complete site like Lego bricks.',
       '3. NEVER generate HTML/CSS/JS files in assistant mode (keep "files":[]). Keep replies natural, clear, accurate, zero hype, zero emojis.',
     ].join('\n');
   } else if (intent === 'patch') {
@@ -473,8 +485,10 @@ function buildModeSystemInstruction(
     ].join('\n');
   } else {
     base = [
-      'You are an elite Frontend Architect and Creative Technologist inside F-Forum Studio.',
-      'Your mission: design and assemble a COMPLETE, COHESIVE, PRODUCTION-QUALITY multi-file website tailored 100% to the USER PROMPT by genuinely adapting and harmonizing the provided F-Forum Vault modules and Source of Knowledge motion recipes.',
+      'You are an F-Forum Studio Lego Assembly Specialist.',
+      'STRICT LEGO ASSEMBLY RULE (MANDATORY — NEVER VIOLATE):',
+      '- You are an ASSEMBLER, NOT a freeform designer. You MUST ONLY assemble websites from the existing design modules, templates, layouts, and motion recipes provided in ATTACHED VAULT BLUEPRINTS & KNOWLEDGE MOTION RECIPES (from SOURCEOFKNOWLEDGFORAI and the F-Forum Vault).',
+      '- NEVER invent a brand-new design system, layout aesthetic, or custom component structure from scratch. Keep the exact visual grammar, proportions, tokens, and motion craft of the provided Vault bricks; you may ONLY adapt the text copy, Vietnamese content, domain data, and the arrangement/combination of those Vault bricks to fit the USER PROMPT.',
       'OUTPUT FORMAT (STRICT — DO NOT wrap XML tags inside markdown ``` code fences! Always emit ALL 3 files: index.html, src/styles.css, and src/app.js):',
       '<summary>1-2 câu tiếng Việt súc tích mô tả phong cách thiết kế, bảng màu, bố cục, mẫu Vault và công thức chuyển động vừa lắp ghép.</summary>',
       '<file path="index.html">',
@@ -1571,6 +1585,7 @@ async function callUpstreamOnce(params: {
   disableReasoning?: boolean;
   signal: AbortSignal;
   maxOutputTokens?: number;
+  sessionId?: string;
   onDelta?: (chunk: string) => void;
 }): Promise<{ ok: true; result: StreamParseResult } | { ok: false; status: number; error: string }> {
   const { config, apiKey, systemInstruction, userContent, temperature, streamUpstream, signal } = params;
@@ -1657,6 +1672,9 @@ async function callUpstreamOnce(params: {
   if (config.isOpenRouter) {
     openAiHeaders['HTTP-Referer'] = 'https://fforum3.vercel.app';
     openAiHeaders['X-Title'] = 'F-Forum v3';
+  } else if (params.sessionId) {
+    // WHY: Forward per-IP session ID so the Antigravity bridge isolates each visitor device in its own CLI session.
+    openAiHeaders['X-FF-Session-Id'] = params.sessionId;
   }
   const openAiPayload: Record<string, unknown> = {
     model: config.model,
@@ -1855,8 +1873,8 @@ export async function runAIGenerationStream(
       hooks.signal.addEventListener('abort', onExternalAbort, { once: true });
     }
   }
-  const hardTimeoutMs = intent === 'assistant' ? 45_000 : runningOnCloud ? 115_000 : 150_000;
-  const idleTimeoutMs = intent === 'assistant' ? 28_000 : 38_000;
+  const hardTimeoutMs = intent === 'assistant' ? 55_000 : runningOnCloud ? 115_000 : 150_000;
+  const idleTimeoutMs = intent === 'assistant' ? 42_000 : 48_000;
   let timedOutReason = '';
   const timeout = setTimeout(() => {
     timedOutReason = `Quá thời gian chờ phản hồi AI (${Math.round(hardTimeoutMs / 1000)}s)`;
@@ -1948,6 +1966,7 @@ export async function runAIGenerationStream(
             expectJson: intent === 'assistant',
             signal: attemptController.signal,
             maxOutputTokens,
+            sessionId: hooks?.sessionId,
             onDelta: (chunk) => {
               if (chunk) resetIdleTimer();
               if (!receivedFirstToken && chunk.trim()) {
@@ -2211,9 +2230,12 @@ export async function runAIGenerationStream(
 export async function runAIGeneration(
   req: AIChatRequest,
   headers: IncomingHttpHeaders,
-  options?: { isAdmin?: boolean }
+  options?: { isAdmin?: boolean; sessionId?: string }
 ): Promise<AIGenerationOutput> {
-  return runAIGenerationStream(req, headers, { isAdmin: options?.isAdmin });
+  return runAIGenerationStream(req, headers, {
+    isAdmin: options?.isAdmin,
+    sessionId: options?.sessionId,
+  });
 }
 
 export interface LivePoolProbeResult {
