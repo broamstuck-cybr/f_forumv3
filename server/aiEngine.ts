@@ -104,6 +104,40 @@ interface EffectiveAIConfig {
   isOpenRouter: boolean;
   isAdminDedicated?: boolean;
   allowCustomModels?: boolean;
+  backupTunnels?: string;
+}
+
+interface TunnelEndpointSpec {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
+const tunnelCooldownUntil = new Map<string, number>();
+let tunnelRoundRobinCursor = 0;
+
+function parseBackupTunnels(
+  raw: string | undefined,
+  defaultKey: string,
+  defaultModel: string
+): TunnelEndpointSpec[] {
+  if (!raw || !raw.trim()) return [];
+  const out: TunnelEndpointSpec[] = [];
+  const seen = new Set<string>();
+  for (const line of raw.split(/[\r\n,]+/)) {
+    const clean = line.trim();
+    if (!clean) continue;
+    const parts = clean.split('|').map((p) => p.trim());
+    const url = (parts[0] || '').replace(/\/+$/, '');
+    if (!/^https?:\/\//i.test(url) || seen.has(url)) continue;
+    seen.add(url);
+    out.push({
+      baseUrl: url,
+      apiKey: parts[1] || defaultKey,
+      model: parts[2] || defaultModel,
+    });
+  }
+  return out;
 }
 
 function normalizeProtocol(val: string | undefined): AIProtocol {
@@ -311,6 +345,7 @@ export function resolveAIConfig(
   let usingByok = false;
   let usingAdminKey = false;
   let allowCustomModels = false;
+  let backupTunnels = '';
 
   if (useAdminDedicated) {
     protocol = adminDedicated.protocol;
@@ -324,6 +359,7 @@ export function resolveAIConfig(
       usingAdminKey = true;
     }
     systemPromptSuffix = adminOverride.systemPromptSuffix || '';
+    backupTunnels = adminDedicated.backupTunnels || '';
     allowCustomModels = true;
   } else if (adminOverride.enabled) {
     protocol = adminOverride.protocol;
@@ -337,6 +373,7 @@ export function resolveAIConfig(
       usingAdminKey = true;
     }
     systemPromptSuffix = adminOverride.systemPromptSuffix || '';
+    backupTunnels = adminOverride.backupTunnels || '';
   }
 
   const isOpenRouterUrl = baseUrl.toLowerCase().includes('openrouter.ai');
@@ -388,6 +425,7 @@ export function resolveAIConfig(
     isOpenRouter: cleanBaseUrl.toLowerCase().includes('openrouter.ai'),
     isAdminDedicated: useAdminDedicated && !usingByok,
     allowCustomModels,
+    backupTunnels: usingByok ? '' : backupTunnels,
   };
 }
 
@@ -2146,7 +2184,88 @@ export async function runAIGenerationStream(
       config.protocol === 'openai-compatible' &&
       !config.usingByok &&
       Boolean(lastError) &&
-      /(502|503|504|network|fetch failed|econnrefused|phản hồi chậm|quá thời gian)/i.test(lastError);
+      /(401|404|502|503|504|network|fetch failed|econnrefused|phản hồi chậm|quá thời gian|ngừng truyền)/i.test(
+        lastError
+      );
+
+    // WHY: Rotate across multiple active Colab/9Router tunnels when primary tunnel is offline or cooling down before failing over to 24/7 Gemini cloud keys.
+    if (
+      (!parsedResult || !structuredOut) &&
+      !config.usingByok &&
+      config.protocol === 'openai-compatible' &&
+      !config.isOpenRouter &&
+      config.backupTunnels &&
+      !controller.signal.aborted
+    ) {
+      const backups = parseBackupTunnels(config.backupTunnels, config.apiKey, config.model);
+      const nowMs = Date.now();
+      const healthyBackups = backups.filter((b) => (tunnelCooldownUntil.get(b.baseUrl) || 0) <= nowMs);
+      const orderedBackups =
+        healthyBackups.length > 0
+          ? [
+              ...healthyBackups.slice(tunnelRoundRobinCursor % healthyBackups.length),
+              ...healthyBackups.slice(0, tunnelRoundRobinCursor % healthyBackups.length),
+            ]
+          : backups;
+      if (healthyBackups.length > 0) {
+        tunnelRoundRobinCursor = (tunnelRoundRobinCursor + 1) % healthyBackups.length;
+      }
+
+      for (const bSpec of orderedBackups) {
+        if (controller.signal.aborted) break;
+        const bCheck = validateUpstreamBaseUrl(bSpec.baseUrl, { allowLocalTest });
+        const bDns = bCheck.ok ? await verifyUpstreamHostDns(bCheck.hostname, allowLocalTest) : false;
+        if (!bCheck.ok || !bDns) continue;
+        const bCfg: EffectiveAIConfig = {
+          ...config,
+          baseUrl: bSpec.baseUrl,
+          apiKey: bSpec.apiKey,
+          model: bSpec.model,
+        };
+        const bKey: PoolCandidate = {
+          id: 'backup-tunnel',
+          mask: maskApiKey(bSpec.apiKey),
+          rawKey: bSpec.apiKey,
+        };
+        try {
+          const bAttempt = await callUpstreamOnce({
+            config: bCfg,
+            apiKey: bSpec.apiKey,
+            systemInstruction,
+            userContent,
+            temperature,
+            streamUpstream,
+            expectJson: intent === 'assistant',
+            signal: controller.signal,
+            maxOutputTokens,
+            sessionId: hooks?.sessionId,
+            onDelta: (chunk) => {
+              if (chunk) resetIdleTimer();
+              hooks?.onDelta?.(chunk);
+            },
+          });
+          if (bAttempt.ok && bAttempt.result.text.trim()) {
+            const parsedB = parseStructuredLLMResponse(
+              bAttempt.result.text,
+              bCfg,
+              bAttempt.result.tokens,
+              undefined,
+              { intent, actualModel: bSpec.model, fallbackSuggestions: matchedSuggestions }
+            );
+            if (parsedB) {
+              parsedResult = bAttempt.result;
+              structuredOut = parsedB;
+              usedCandidate = bKey;
+              usedModelId = bSpec.model;
+              break;
+            }
+          }
+          tunnelCooldownUntil.set(bSpec.baseUrl, Date.now() + 90_000);
+        } catch {
+          tunnelCooldownUntil.set(bSpec.baseUrl, Date.now() + 90_000);
+        }
+      }
+    }
 
     // WHY: When OpenRouter hits billing/daily-free limits (402/429) or a temporary Colab HTTPS Tunnel closes, transparently fail over to configured Gemini keys so live builds stay available.
     if (

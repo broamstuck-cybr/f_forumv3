@@ -401,6 +401,7 @@ export interface AdminDedicatedGatewayConfig {
   hasApiKey?: boolean;
   maskedKey?: string;
   reuseOpenRouterKey?: boolean;
+  backupTunnels?: string;
   updatedAt?: string;
 }
 
@@ -438,6 +439,7 @@ export interface AdminGatewayOverride {
   dailyIpLimit?: number;
   guestSandboxEnabled?: boolean;
   strictVaultOnly?: boolean;
+  backupTunnels?: string;
   updatedAt: string;
 }
 

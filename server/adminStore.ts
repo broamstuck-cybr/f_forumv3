@@ -199,6 +199,7 @@ function normalizeAdminDedicatedGateway(
     apiKey,
     hasApiKey: Boolean(apiKey),
     reuseOpenRouterKey,
+    backupTunnels: typeof raw?.backupTunnels === 'string' ? raw.backupTunnels.trim() : undefined,
     updatedAt,
   };
 }
@@ -794,6 +795,9 @@ export function updateGatewayOverride(
   if (typeof input.strictVaultOnly === 'boolean') {
     current.strictVaultOnly = input.strictVaultOnly;
   }
+  if (typeof input.backupTunnels === 'string') {
+    current.backupTunnels = input.backupTunnels.trim().slice(0, 2000);
+  }
 
   if (input.adminGateway || input.clearAdminApiKey === true) {
     const prevAg = normalizeAdminDedicatedGateway(current.adminGateway);
@@ -854,6 +858,10 @@ export function updateGatewayOverride(
       hasApiKey: Boolean(nextApiKey),
       reuseOpenRouterKey:
         typeof agIn.reuseOpenRouterKey === 'boolean' ? agIn.reuseOpenRouterKey : prevAg.reuseOpenRouterKey,
+      backupTunnels:
+        typeof agIn.backupTunnels === 'string'
+          ? agIn.backupTunnels.trim().slice(0, 2000)
+          : prevAg.backupTunnels,
       updatedAt: new Date().toISOString(),
     };
   }

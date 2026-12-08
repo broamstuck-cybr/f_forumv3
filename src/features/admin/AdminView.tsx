@@ -162,6 +162,7 @@ export const AdminView: React.FC = () => {
   const [showGwApiKey, setShowGwApiKey] = useState(false);
   const [gwSystemPromptSuffix, setGwSystemPromptSuffix] = useState('');
   const [gwStrictVaultOnly, setGwStrictVaultOnly] = useState(false);
+  const [gwBackupTunnels, setGwBackupTunnels] = useState('');
   const [gwDailyUserLimit, setGwDailyUserLimit] = useState(15);
   const [gwDailyIpLimit, setGwDailyIpLimit] = useState(45);
   const [gwMaxOutputTokens, setGwMaxOutputTokens] = useState(3200);
@@ -199,6 +200,7 @@ export const AdminView: React.FC = () => {
     setGwMaxOutputTokens(state.gateway.maxOutputTokens ?? 3200);
     setGwGuestSandbox(state.gateway.guestSandboxEnabled ?? true);
     setGwStrictVaultOnly(state.gateway.strictVaultOnly === true);
+    setGwBackupTunnels(state.gateway.backupTunnels ?? '');
     setGwApiKey('');
     const ag = state.gateway.adminGateway;
     if (ag) {
@@ -404,6 +406,7 @@ export const AdminView: React.FC = () => {
         dailyIpLimit: safeIpLimit,
         guestSandboxEnabled: gwGuestSandbox,
         strictVaultOnly: gwStrictVaultOnly,
+        backupTunnels: gwBackupTunnels,
       });
       setAdminState(res.state);
       syncGatewayForm(res.state);
@@ -2362,6 +2365,19 @@ export const AdminView: React.FC = () => {
                         onChange={(e) => setGwSystemPromptSuffix(e.target.value)}
                         placeholder="Ví dụ: Luôn kiểm tra bảo mật XSS và ưu tiên tối giản..."
                         className="field"
+                      />
+                    </label>
+
+                    <label className="adm-field-group">
+                      <span className="adm-field-label">
+                        Cổng Colab / Tunnel dự phòng luân phiên (mỗi dòng 1 link HTTPS hoặc URL | API_KEY | Model)
+                      </span>
+                      <textarea
+                        rows={3}
+                        value={gwBackupTunnels}
+                        onChange={(e) => setGwBackupTunnels(e.target.value)}
+                        placeholder={'https://colab-acc2.trycloudflare.com/v1 | ff-colab-token | fforum-qwen25-coder-7b\nhttps://colab-acc3.trycloudflare.com/v1 | ff-colab-token | fforum-qwen25-coder-7b'}
+                        className="field font-mono"
                       />
                     </label>
 
