@@ -19,6 +19,7 @@ import {
   classifyWorkspaceIntent,
   detectMasterpieceAnchor,
   estimateTokensCostUsd,
+  evaluateStrictVaultScope,
   FFORUM_COMPACT_KNOWLEDGE,
   GEMINI_MODELS,
   OPENROUTER_FREE_FALLBACK_CHAIN,
@@ -28,6 +29,7 @@ import {
   searchVaultKnowledge,
   selectMotionRecipesForPrompt,
   selectVaultBlueprintsForBuild,
+  STRICT_VAULT_SYSTEM_MANDATE,
   type WorkspaceIntent,
 } from './fforumKnowledge.js';
 import {
@@ -1782,6 +1784,36 @@ export async function runAIGenerationStream(
   const hasExistingFiles = Array.isArray(req.files)
     && req.files.some((f) => f.path !== 'metadata.json' && f.path !== 'README.md');
   const intent = classifyWorkspaceIntent(req.prompt || '', hasExistingFiles, req.intent || req.agentMode);
+  const strictVaultOnly = getInternalGatewayOverride().strictVaultOnly === true;
+
+  if (strictVaultOnly && !config.usingByok) {
+    const scope = evaluateStrictVaultScope(req.prompt || '', hasExistingFiles, intent);
+    if (!scope.allowed) {
+      hooks?.onStage?.({
+        stage: 'routing',
+        model: 'vault-scope-guard',
+        protocol: config.protocol,
+        detail: 'strict-vault-scope-guard',
+      });
+      hooks?.onDelta?.(scope.refusalMessage);
+      hooks?.onStage?.({
+        stage: 'checking',
+        model: 'vault-scope-guard',
+        protocol: config.protocol,
+      });
+      return {
+        mode: 'assistant',
+        message: scope.refusalMessage,
+        files: [],
+        suggestedResources: scope.suggestedResources,
+        checksHint: ['Chế độ đóng khung Kho Tài Nguyên đã chặn câu hỏi ngoài phạm vi'],
+        fallback: false,
+        modelUsed: 'vault-scope-guard',
+        protocolUsed: config.protocol,
+      };
+    }
+  }
+
   const modelCandidates = resolveModelCandidates(config, intent);
   const maxOutputTokens = resolveModeMaxTokens(config, intent);
 
@@ -1889,9 +1921,16 @@ export async function runAIGenerationStream(
     return fallbackOut;
   }
 
+  const effectivePromptSuffix = [
+    config.systemPromptSuffix,
+    strictVaultOnly ? STRICT_VAULT_SYSTEM_MANDATE : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
   const systemInstruction = buildModeSystemInstruction(
     intent,
-    config.systemPromptSuffix,
+    effectivePromptSuffix,
     req.systemPrompt,
     intent === 'assemble' && isExplicitDetailedSpec(req.prompt)
   );
@@ -2102,12 +2141,18 @@ export async function runAIGenerationStream(
       }
     }
 
-    // WHY: When OpenRouter hits billing/daily-free limits (402/429), transparently fail over to configured Gemini keys so live builds stay available.
+    const customTunnelOffline =
+      !config.isOpenRouter &&
+      config.protocol === 'openai-compatible' &&
+      !config.usingByok &&
+      Boolean(lastError) &&
+      /(502|503|504|network|fetch failed|econnrefused|phản hồi chậm|quá thời gian)/i.test(lastError);
+
+    // WHY: When OpenRouter hits billing/daily-free limits (402/429) or a temporary Colab HTTPS Tunnel closes, transparently fail over to configured Gemini keys so live builds stay available.
     if (
       (!parsedResult || !structuredOut) &&
-      config.isOpenRouter &&
       !config.usingByok &&
-      sawOpenRouterQuotaError &&
+      ((config.isOpenRouter && sawOpenRouterQuotaError) || customTunnelOffline) &&
       !controller.signal.aborted
     ) {
       const adminOverride = getInternalGatewayOverride();

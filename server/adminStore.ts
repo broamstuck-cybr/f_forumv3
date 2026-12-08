@@ -791,6 +791,9 @@ export function updateGatewayOverride(
   if (typeof input.guestSandboxEnabled === 'boolean') {
     current.guestSandboxEnabled = input.guestSandboxEnabled;
   }
+  if (typeof input.strictVaultOnly === 'boolean') {
+    current.strictVaultOnly = input.strictVaultOnly;
+  }
 
   if (input.adminGateway || input.clearAdminApiKey === true) {
     const prevAg = normalizeAdminDedicatedGateway(current.adminGateway);

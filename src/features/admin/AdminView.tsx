@@ -161,6 +161,7 @@ export const AdminView: React.FC = () => {
   const [gwApiKey, setGwApiKey] = useState('');
   const [showGwApiKey, setShowGwApiKey] = useState(false);
   const [gwSystemPromptSuffix, setGwSystemPromptSuffix] = useState('');
+  const [gwStrictVaultOnly, setGwStrictVaultOnly] = useState(false);
   const [gwDailyUserLimit, setGwDailyUserLimit] = useState(15);
   const [gwDailyIpLimit, setGwDailyIpLimit] = useState(45);
   const [gwMaxOutputTokens, setGwMaxOutputTokens] = useState(3200);
@@ -197,6 +198,7 @@ export const AdminView: React.FC = () => {
     setGwDailyIpLimit(state.gateway.dailyIpLimit ?? 45);
     setGwMaxOutputTokens(state.gateway.maxOutputTokens ?? 3200);
     setGwGuestSandbox(state.gateway.guestSandboxEnabled ?? true);
+    setGwStrictVaultOnly(state.gateway.strictVaultOnly === true);
     setGwApiKey('');
     const ag = state.gateway.adminGateway;
     if (ag) {
@@ -401,6 +403,7 @@ export const AdminView: React.FC = () => {
         dailyUserLimit: safeUserLimit,
         dailyIpLimit: safeIpLimit,
         guestSandboxEnabled: gwGuestSandbox,
+        strictVaultOnly: gwStrictVaultOnly,
       });
       setAdminState(res.state);
       syncGatewayForm(res.state);
@@ -2135,6 +2138,17 @@ export const AdminView: React.FC = () => {
                       <span>Bật ghi đè Gateway</span>
                     </label>
                   </div>
+
+                  <label className="adm-check-label" style={{ marginBottom: '12px' }}>
+                    <input
+                      type="checkbox"
+                      checked={gwStrictVaultOnly}
+                      onChange={(e) => setGwStrictVaultOnly(e.target.checked)}
+                    />
+                    <span>
+                      Đóng khung Kho Tài Nguyên (AI chỉ tư vấn &amp; lắp ghép từ 5.909 mẫu và 58 công thức của F-Forum, tự từ chối câu hỏi ngoài kho)
+                    </span>
+                  </label>
 
                   <div className="adm-profile-bar" role="group" aria-label="Chuyển nhanh nhà cung cấp AI">
                     <button

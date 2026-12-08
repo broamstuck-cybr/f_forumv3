@@ -437,6 +437,7 @@ export interface AdminGatewayOverride {
   dailyUserLimit?: number;
   dailyIpLimit?: number;
   guestSandboxEnabled?: boolean;
+  strictVaultOnly?: boolean;
   updatedAt: string;
 }
 

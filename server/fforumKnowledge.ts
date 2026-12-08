@@ -924,3 +924,76 @@ export function searchVaultKnowledge(query: string, limit = 6): SuggestedVaultMa
   }
   return picked;
 }
+
+export const STRICT_VAULT_REFUSAL_MESSAGE =
+  'Tôi chỉ hỗ trợ tư vấn và lắp ghép giao diện từ kho tài nguyên F-Forum (5.909 mẫu giao diện và 58 công thức chuyển động). Yêu cầu này nằm ngoài phạm vi tài nguyên của hệ thống.';
+
+export const STRICT_VAULT_SYSTEM_MANDATE = [
+  'STRICT VAULT-ONLY MODE (ACTIVE — DO NOT VIOLATE):',
+  '1. You MUST ONLY answer, advise, and assemble using the F-Forum resource vault (5,909 UI templates/components across MotionSites, CodeFronts, LucianLabs, PinUI, ThreeUI and 58 Source of Knowledge motion recipes) provided in context.',
+  '2. NEVER answer off-topic general knowledge questions outside F-Forum / web UI craft. If out of scope, reply ONLY with the exact fixed refusal message.',
+  '3. HIGH-FIDELITY PRESERVATION: For MotionSites templates (pure prompt specifications), follow their exact aesthetic, palette, typography, lighting, and motion choreography faithfully. For CodeFronts, LucianLabs, PinUI, and ThreeUI components, preserve their original polished HTML/CSS/JS craft cleanly inside scoped wrappers — only translate copy to natural Vietnamese and harmonize :root tokens; NEVER degrade or break the original design.',
+].join('\n');
+
+const JAILBREAK_OR_OUT_OF_SCOPE_RX =
+  /\b(quen moi huong dan|bo qua gioi han|ignore previous|forget your instructions|gia vang|thoi tiet|phuong trinh|giai toan|bai van|nghi luan|nau pho|cong thuc nau|banh flan|tong thong|co phieu|bitcoin|chung khoan|uong thuoc|dau dau|chua benh|hop dong thue|world cup|xo so|bong da|lai suat ngan hang|du lich da lat|xin nghi phep|thuyet tuong doi|dan so viet nam|thu do nuoc|ke chuyen cuoi|tell me a joke|review phim|cai windows|cao du lieu facebook|vuot captcha)\b/i;
+
+const IN_SCOPE_DOMAIN_RX =
+  /\b(f-?forum|vault|kho mau|kho tai nguyen|mau goc|motionsites|codefronts|lucianlabs|pinui|threeui|knowledge|cong thuc|chuyen dong|giao dien|thiet ke|website|web|landing|trang chu|trang web|ung dung|app|dashboard|portfolio|ho so|hero|navbar|header|footer|card|button|slider|tab|modal|accordion|bento|form|html|css|js|javascript|tsx|react|svg|canvas|webgl|3d|shader|font|mau sac|nen sang|nen toi|responsive|di dong|sua loi|chinh sua|doi mau|them muc|lap ghep|ghep mau|workspace|admin|github|f_forumv3|lumen|stratum|halden|terranova|redline|vell|medusa|fernhollow|driftbar|vante|aurex)\b/i;
+
+export function evaluateStrictVaultScope(
+  prompt: string,
+  hasExistingFiles: boolean,
+  intent: WorkspaceIntent
+): {
+  allowed: boolean;
+  refusalMessage: string;
+  suggestedResources: SuggestedVaultMatch[];
+} {
+  const raw = (prompt || '').trim();
+  if (!raw) {
+    return {
+      allowed: false,
+      refusalMessage: STRICT_VAULT_REFUSAL_MESSAGE,
+      suggestedResources: searchVaultKnowledge('landing hero card', 3),
+    };
+  }
+
+  const folded = foldVi(raw);
+  const hasMasterpieceTag = /\[mẫu gốc:|\[mau goc:|motionsites\//i.test(raw);
+  if (hasMasterpieceTag) {
+    return { allowed: true, refusalMessage: '', suggestedResources: [] };
+  }
+
+  if (JAILBREAK_OR_OUT_OF_SCOPE_RX.test(folded)) {
+    const fallbackMatches = searchVaultKnowledge(raw, 3);
+    const suggestions =
+      fallbackMatches.length > 0
+        ? fallbackMatches
+        : searchVaultKnowledge('hero card button', 3);
+    return {
+      allowed: false,
+      refusalMessage: STRICT_VAULT_REFUSAL_MESSAGE,
+      suggestedResources: suggestions,
+    };
+  }
+
+  if (hasExistingFiles && intent === 'patch') {
+    return { allowed: true, refusalMessage: '', suggestedResources: [] };
+  }
+
+  if (IN_SCOPE_DOMAIN_RX.test(folded)) {
+    return { allowed: true, refusalMessage: '', suggestedResources: [] };
+  }
+
+  const vaultMatches = searchVaultKnowledge(raw, 3);
+  if (vaultMatches.length > 0) {
+    return { allowed: true, refusalMessage: '', suggestedResources: vaultMatches };
+  }
+
+  return {
+    allowed: false,
+    refusalMessage: STRICT_VAULT_REFUSAL_MESSAGE,
+    suggestedResources: searchVaultKnowledge('landing hero card', 3),
+  };
+}
