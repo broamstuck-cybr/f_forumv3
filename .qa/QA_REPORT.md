@@ -1,44 +1,36 @@
-# F-FORUM v3 — Full-Stack Visual & Functional QA Report
+# QA Report — F-Forum v3 (Strict Vault-Only Mode & Colab Training Pack)
 
-- **Project:** `f_forumv3` (`https://fforum3.vercel.app`)
-- **Date:** `2026-11-28`
-- **Test Environment:** Live local production server (`tsx server/index.ts` + `vite preview` serving `dist/`) + Live OpenRouter Gateway (`sk-***0899`) stored privately in Supabase RLS `ff_admin_config`
-- **Viewports Verified:** Desktop `1440x900`, Tablet `768px`, Mobile `390x844`
-- **Runtime Hygiene:** `0` host console/page errors, `0px` horizontal overflow across desktop & mobile routes, `0` secret hits in source/git history, `52 / 52` automated tests green.
+- **Project:** `f_forumv3`
+- **Commit:** `8b0d041` (`feat(colab,ai): add Qwen2.5-Coder Colab Pro training pack, 884-row Vault JSONL dataset & Strict Vault-Only mode`)
+- **Date:** 2026-12-08
+- **Scope:**
+  - `src/features/admin/AdminView.tsx` & `src/types/index.ts`: Strict Vault-Only checkbox (`gwStrictVaultOnly`) under **Cài đặt hệ thống & AI Gateway** (`adm-check-label`, `min-height: 44px`).
+  - `server/adminStore.ts`, `server/aiEngine.ts`, `server/fforumKnowledge.ts`: `strictVaultOnly` persistence, `evaluateStrictVaultScope` pre-flight guard, `STRICT_VAULT_SYSTEM_MANDATE` suffix injection, and automatic Gemini fallback when a Colab HTTPS tunnel is offline.
+  - `colab/` & `scripts/export-colab-dataset.mjs`: `fforum_qwen25_coder_7b_train_and_serve.ipynb` (`nbformat: 4`, 6 cells), `fforum_vault_train.jsonl` (796 rows), `fforum_vault_val.jsonl` (88 rows, 884 total), and `colab/README.md`.
+  - Visual & runtime verification of `/`, `/workspace`, and `/admin` across local `dist/` and live `https://fforum3.vercel.app` (`1440px`, `768px`, `390px`).
 
----
+## Grader 1 — Deterministic Gate & Build/Artifact Checks
+1. **Typecheck (`npm run typecheck`):** `tsc --noEmit` completed with `exit 0`.
+2. **Static CSS & Viewports (`visual_check.sh`):** Passed (`exit 0`); zero `transition: all` violations, fresh `.qa/1440.png`, `.qa/768.png`, `.qa/390.png`, and empty `.qa/console.txt` (0 runtime errors).
+3. **Click-Through Audit (`ui_interaction_audit.mjs`):** `PASS` — 15 controls clicked, `blocking: []`, `warnings: []`.
+4. **Web Gate (`web_gate.py --no-build`):** `9/11 PASS · 0 lỗi chặn · VERDICT: PASS` (only pre-existing comment-density warning in `scripts/sync-v2-resources.mjs`).
+5. **Colab Pack Verification:** Confirmed `796` train + `88` val rows (`884` total) and valid `nbformat: 4` notebook JSON (`6` cells).
+6. **Live vs Local Route Check (`/workspace` & `/admin` at `1440px` and `390px`):** Both local `dist/` and live `https://fforum3.vercel.app` rendered identically with `overflow=0` on all viewports and `ERRORS: []` (zero console or page errors).
 
-## 1. Deterministic Verification & Live Flow Matrix
+## Grader 2 — Rubric Web v9.0 (5 Axes)
 
-| Check | Result | Evidence |
-| :--- | :---: | :--- |
-| `npm run typecheck` (`tsc --noEmit`) | **PASS** | `0` TypeScript errors |
-| `npm run build` (`tsc -b && vite build`) | **PASS** | `795` modules built cleanly |
-| `npm test` (4 suites) | **PASS** | `52 / 52` passed (`core` incl. Bolt/Studio XML artifact & patch parser, `security-pool`, `tier5-adversarial`, `vault-and-cleanup`) |
-| Secret & public-release history scan | **PASS** | `0` secret hits (OpenRouter & Gemini keys stored exclusively in RLS-locked Supabase `ff_admin_config`, hydration hardened with `sbInsertIfMissing` `resolution=ignore-duplicates` so transient reads can never overwrite saved gateway credentials) |
-| **Flow 1:** Real Bespoke Multi-File AI & Live SSE Streaming (`server/aiEngine.ts` + `src/engine/repoWebComposer.ts`) | **PASS** | Removed cookie-cutter `useAssemblyPlan` / local template wrapper and silent fallback substitution; implemented Bolt/Studio XML artifact protocol (`<summary>`, `<file path="...">`, `<patch path="..."><find>/<replace>`) with `maxOutputTokens: 8192`, `reasoning: { enabled: false }` (cutting OpenRouter TTFT from ~26s to 0.47–0.63s), 15s first-token stall failover across `:free` models, real-time file-writing stream card (`Writing index.html · N dòng`), and real `AbortController` Stop button |
-| **Flow 2:** Two Completely Independent Bespoke Live OpenRouter Builds | **PASS** | Verified live via `openrouter/auto-smart` (`nvidia/nemotron-3.5-lightning:free`): Build #1 (`KŌHĪ Roastery` coffee shop, `index.html` + `src/styles.css` + `src/app.js`, `7,652` tokens) and after clicking `Dự án mới`, Build #2 (`Pomodoro 25:00 + Todo App`, `5,672` tokens) rendered two completely distinct bespoke designs with `0` repeated boilerplates |
-| **Flow 3:** Inspiration Cards Prefill, Split-Pane Persistence & Session Restore | **PASS** | Workspace opens directly with clean empty canvas (`0` pre-made `15 mẫu demo` bait), clicking any of the 4 random visual cards fills the composer with an editable art-directed prompt without auto-firing canned output, dragging `SplitDivider` persists ratio (`52.0%`) in `localStorage` across reload (double-click resets to `39%`), and active AI project files/messages restore across reload |
-| **Flow 4:** Sandbox Storage Shim & 1-Click Console `AI sửa lỗi` | **PASS** | Injected `data-ff-storage-shim` in `hardenPreviewHtml.ts` providing an in-memory `localStorage`/`sessionStorage` polyfill inside strict isolated iframes (`0` `SecurityError` crashes), and wired `ConsoleDrawer` 1-click `AI sửa lỗi` patch button when runtime/bundler errors occur |
-| **Flow 5:** Responsive Desktop & Mobile UI (`1440/768/390px`) + Light & Dark Modes | **PASS** | Verified in Chromium Light & Dark modes (`1440x900` & `390x844`): cohesive Warm Alabaster Ivory Light Mode (`#f6f4ef`), crisp mint-ink `AI sửa lỗi` button on dark IDE console bar, thin translucent chat scrollbar next to split handle, and clean `+ Dự án mới` mobile topbar |
+| # | Trục đánh giá | Điểm | Nhận xét ngắn |
+| :-: | :--- | :-: | :--- |
+| 1 | Ấn tượng Above-the-fold 3s | **19 / 20** | Trang chủ, `/workspace` (split-pane 1440px / tab switch 390px) và `/admin` (Cổng Quản trị) rõ trọng tâm ngay trong 3s. |
+| 2 | Nhịp khoảng trắng & căn lề | **18 / 20** | Nhịp spacing 8px đồng đều, `0px` tràn ngang trên cả local `dist/` và live `fforum3.vercel.app` ở `1440 / 768 / 390px`. |
+| 3 | Tương phản & dấu tiếng Việt | **19 / 20** | Nền tối `#07130f` tương phản sắc nét, font tiếng Việt hiển thị đầy đủ dấu, không lỗi fallback hay lệch dòng. |
+| 4 | Tiểu tiết rìa, tương tác & Điều 13 | **18 / 20** | `15` lượt bấm sạch lỗi, `.adm-check-label` giữ vùng chạm `min-height: 44px`, bo góc đồng tâm và nút icon gọn đúng chuẩn. |
+| 5 | Độ tinh xảo & chống AI slop | **19 / 20** | Nhất quán 1 Design System, không gradient tím-xanh hay emoji rác; mã nguồn + bộ dữ liệu Colab khớp thực tế kho F-Forum. |
 
----
+- **Total Score:** **93 / 100**
+- **VERDICT: PASS**
 
-## 2. 5-Axis Visual Evaluation
-
-```json
-{
-  "axis_scores": {
-    "above_the_fold_3s": 19,
-    "spacing_alignment": 19,
-    "contrast_vietnamese": 19,
-    "edge_interaction_concentric": 19,
-    "design_system_antislop": 20
-  },
-  "total_score": 96,
-  "pass": true,
-  "top_3_flaws": []
-}
-```
-
-**VERDICT: PASS (96/100 · Release Ready)**
+## Minor Polish Notes (Non-Blocking)
+1. `[390px] /workspace`: Nút `"Hỏi kho mẫu"` nằm ngay mép dưới vùng cuộn nên bị phần banner `"Đăng nhập hoặc gắn API Key..."` che nhẹ một phần khi chưa cuộn xuống.
+2. `[1440px / 390px] /admin`: Nút icon con mắt hiện/ẩn mật khẩu ở form đăng nhập đang đặt bên ngoài viền input thay vì lồng gọn bên phải trong ô nhập.
+3. `src/features/admin/AdminView.tsx`: Nhãn checkbox `gwStrictVaultOnly` dùng `style={{ marginBottom: '12px' }}` inline và nhãn khá dài; nên chuyển khoảng cách vào class CSS theo token và cân nhắc `align-items: flex-start` khi chữ xuống 2–3 dòng trên màn hình hẹp.
